@@ -3020,7 +3020,8 @@ export class AgentSession {
 		);
 	}
 
-	private _clearManualCompactionState(): void {
+	private _clearManualCompactionState(controller: AbortController): void {
+		if (this._compactionAbortController !== controller) return;
 		this._compactionAbortController = undefined;
 		this._resolveIdleWaitIfIdle();
 	}
@@ -3042,7 +3043,8 @@ export class AgentSession {
 	 */
 	async compact(customInstructions?: string): Promise<CompactionResult> {
 		await this.abort();
-		this._compactionAbortController = new AbortController();
+		const controller = new AbortController();
+		this._compactionAbortController = controller;
 		this._emit({ type: "compaction_start", reason: "manual" });
 		let fromExtension = false;
 		let cancelledByExtension = false;
@@ -3076,7 +3078,7 @@ export class AgentSession {
 					customInstructions,
 					reason: "manual",
 					willRetry: false,
-					signal: this._compactionAbortController.signal,
+					signal: controller.signal,
 				})) as SessionBeforeCompactResult | undefined;
 
 				if (result?.cancel) {
@@ -3109,7 +3111,7 @@ export class AgentSession {
 					preparation,
 					model,
 					customInstructions,
-					this._compactionAbortController.signal,
+					controller.signal,
 					"manual",
 				);
 				summary = result.summary;
@@ -3119,7 +3121,7 @@ export class AgentSession {
 				details = result.details;
 			}
 
-			if (this._compactionAbortController.signal.aborted) {
+			if (controller.signal.aborted) {
 				throw new Error("Compaction cancelled");
 			}
 
@@ -3152,7 +3154,7 @@ export class AgentSession {
 				details,
 			};
 			// compaction_end listeners may submit queued prompts, so expose idle state before notifying them.
-			this._clearManualCompactionState();
+			this._clearManualCompactionState(controller);
 			this._emit({
 				type: "compaction_end",
 				reason: "manual",
@@ -3163,9 +3165,9 @@ export class AgentSession {
 			return compactionResult;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			const aborted = this._compactionAbortController.signal.aborted || cancelledByExtension;
+			const aborted = controller.signal.aborted || cancelledByExtension;
 			const errorMessage = aborted ? undefined : `Compaction failed: ${message}`;
-			this._clearManualCompactionState();
+			this._clearManualCompactionState(controller);
 			this._emit({
 				type: "compaction_end",
 				reason: "manual",
@@ -3182,8 +3184,6 @@ export class AgentSession {
 				fromExtension,
 			});
 			throw error;
-		} finally {
-			this._clearManualCompactionState();
 		}
 	}
 
