@@ -133,6 +133,8 @@ describe("provider retry classification", () => {
 		"Upstream HTTP/2 stream failed",
 		// Regression for #12605.
 		"upstream_error: upstream SSE stream failed",
+		// #13672: a Responses proxy can report just the error code and the missing terminal event.
+		"stream_disconnected: stream closed before response.completed",
 	])("matches gateway upstream failure wording: %s", (errorMessage) => {
 		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 	});
@@ -277,6 +279,8 @@ describe("provider retry classification", () => {
 		"Validation error: unexpected Throttling error: prefix",
 		// A cancellation, usually the user's.
 		"The operation was aborted",
+		"Invalid field: stream_disconnected_at",
+		"stream_disconnected: insufficient_quota",
 		// Only Anthropic's internal error is retried, not other error types.
 		'{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}',
 		// A refusal ends the stream with a finish reason other than `error`.
