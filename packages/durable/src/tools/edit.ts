@@ -118,11 +118,18 @@ export function createEditTool(): ToolRegistration<typeof editSchema, EditToolDe
 						throw new Error(`Could not edit file: ${path}. Path is not a file.`);
 					}
 
-					const readResult = await env.readTextFile(absolutePath, context);
+					const readResult = await env.readBinaryFile(absolutePath, context);
 					if (!readResult.ok) throw editAccessError(path, readResult.error);
 					if (context.abortSignal?.aborted) throw new Error("Operation aborted");
 
-					const { bom, text: content } = stripBom(readResult.value);
+					// Rewriting a lossy decode would corrupt bytes outside the match. Leave the BOM for stripBom.
+					let text: string;
+					try {
+						text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readResult.value);
+					} catch (cause) {
+						throw new Error(`Could not edit file: ${path}. File is not valid UTF-8.`, { cause });
+					}
+					const { bom, text: content } = stripBom(text);
 					const originalEnding = detectLineEnding(content);
 					const normalizedContent = normalizeToLF(content);
 					const { baseContent, newContent } = applyEditsToNormalizedContent(normalizedContent, edits, path);

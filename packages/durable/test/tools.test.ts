@@ -129,9 +129,9 @@ function delay(ms: number): Promise<void> {
 }
 
 class SlowReadExecutionEnv extends NodeExecutionEnv {
-	override async readTextFile(path: string, context: Context): Promise<Result<string, FileError>> {
+	override async readBinaryFile(path: string, context: Context): Promise<Result<Uint8Array, FileError>> {
 		await delay(20);
-		return super.readTextFile(path, context);
+		return super.readBinaryFile(path, context);
 	}
 }
 
@@ -592,6 +592,24 @@ describe("durable tools", () => {
 			await symlink("target.txt", `${env.cwd}/link.txt`);
 			await run(createEditTool(), { path: "link.txt", edits: [{ oldText: "before", newText: "after" }] }, env);
 			expect(getOrThrow(await env.readTextFile("target.txt", BACKGROUND_CONTEXT))).toBe("after\n");
+		});
+
+		// #13660: a lossy decode used to rewrite bytes even outside the matched text.
+		it("rejects invalid UTF-8 before writing any part of the file", async () => {
+			const env = createEnv();
+			const original = Buffer.from("café\r\nTARGET\r\nthree\r\n", "latin1");
+			getOrThrow(await env.writeFile("edit.txt", original, BACKGROUND_CONTEXT));
+			await expect(
+				run(createEditTool(), { path: "edit.txt", edits: [{ oldText: "TARGET", newText: "change" }] }, env),
+			).rejects.toThrow(/UTF-8/);
+			expect(getOrThrow(await env.readBinaryFile("edit.txt", BACKGROUND_CONTEXT))).toEqual(original);
+		});
+
+		it("preserves an actual UTF-8 replacement character outside an edit", async () => {
+			const env = createEnv();
+			getOrThrow(await env.writeFile("edit.txt", "café \uFFFD\nbefore", BACKGROUND_CONTEXT));
+			await run(createEditTool(), { path: "edit.txt", edits: [{ oldText: "before", newText: "after" }] }, env);
+			expect(getOrThrow(await env.readTextFile("edit.txt", BACKGROUND_CONTEXT))).toBe("café \uFFFD\nafter");
 		});
 
 		it("preserves BOM and CRLF line endings", async () => {
